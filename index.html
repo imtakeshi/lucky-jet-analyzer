@@ -1,0 +1,691 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lucky Jet Analyzer</title>
+    <link rel="icon" type="image/png" href="luckyjet-icon.png" />
+    <!-- Tailwind CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              jetBg: "#050816",
+              jetCard: "#0b1020",
+              jetAccent: "#7c3aed",
+              jetAccentSoft: "#1d1340",
+              jetBlue: "#38bdf8",
+            },
+            boxShadow: {
+              neon: "0 0 25px rgba(124, 58, 237, 0.75)",
+            },
+            keyframes: {
+              splashFade: {
+                "0%": { opacity: "0", transform: "scale(0.9)" },
+                "100%": { opacity: "1", transform: "scale(1)" },
+              },
+              cardIn: {
+                "0%": {
+                  opacity: "0",
+                  transform: "translateY(16px) scale(0.98)",
+                },
+                "100%": {
+                  opacity: "1",
+                  transform: "translateY(0) scale(1)",
+                },
+              },
+              searchPulse: {
+                "0%": { transform: "scale(0.98)" },
+                "50%": { transform: "scale(1.02)" },
+                "100%": { transform: "scale(0.98)" },
+              },
+              shake: {
+                "0%, 100%": { transform: "translateX(0)" },
+                "20%": { transform: "translateX(-4px)" },
+                "40%": { transform: "translateX(4px)" },
+                "60%": { transform: "translateX(-3px)" },
+                "80%": { transform: "translateX(3px)" },
+              },
+            },
+            animation: {
+              splash: "splashFade 1s ease-out forwards",
+              "card-in": "cardIn 0.6s ease-out forwards",
+              "search-pulse": "searchPulse 2.2s ease-in-out infinite",
+              "shake-short": "shake 0.35s ease-in-out",
+            },
+          },
+        },
+      };
+    </script>
+    <!-- React + ReactDOM UMD (работает при локальном открытии файла) -->
+    <script
+      crossorigin
+      src="https://unpkg.com/react@18/umd/react.development.js"
+    ></script>
+    <script
+      crossorigin
+      src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"
+    ></script>
+  </head>
+  <body class="antialiased">
+    <div id="root" class="flex items-center justify-center"></div>
+
+    <script>
+      const { useState, useEffect } = React;
+
+      function App() {
+        // stage: 'auth' -> 'splash' -> 'search' -> 'main'
+        const [stage, setStage] = useState("auth");
+        const [currentForecast, setCurrentForecast] = useState(null);
+        const [history, setHistory] = useState([]);
+        const [queueInputs, setQueueInputs] = useState(["", "", "", "", ""]);
+        const [forecastQueue, setForecastQueue] = useState([]);
+        const [isScanning, setIsScanning] = useState(false);
+        const [pendingForecast, setPendingForecast] = useState(null);
+        const [scanMessage, setScanMessage] = useState("");
+        const [scanKey, setScanKey] = useState(0);
+        const [showAdmin, setShowAdmin] = useState(false);
+        const [error, setError] = useState("");
+        const [isReady, setIsReady] = useState(false);
+        const [searchDots, setSearchDots] = useState("");
+        const [password, setPassword] = useState("");
+        const [authError, setAuthError] = useState("");
+        const [authShake, setAuthShake] = useState(false);
+
+        const handleQueueInputChange = (index, value) => {
+          if (value === "" || /^[0-9]*[.,]?[0-9]*$/.test(value)) {
+            setQueueInputs((prev) => {
+              const next = [...prev];
+              next[index] = value.replace(",", ".");
+              return next;
+            });
+          }
+        };
+
+        const applyQueue = () => {
+          const prepared = queueInputs
+            .map((v) => parseFloat(v))
+            .filter((n) => !Number.isNaN(n) && n > 0);
+
+          if (prepared.length === 0) {
+            setError("Добавьте хотя бы один корректный коэффициент.");
+            return;
+          }
+
+          setError("");
+          setForecastQueue(prepared);
+        };
+
+        const handleGetForecast = () => {
+          if (isScanning) return;
+
+          if (forecastQueue.length === 0) {
+            setError("Очередь пуста. Задайте прогнозы в админ‑панели.");
+            return;
+          }
+
+          const [next, ...rest] = forecastQueue;
+          setForecastQueue(rest);
+          setPendingForecast(next);
+          setIsScanning(true);
+          setScanMessage("Идёт анализ раунда...");
+          setScanKey((k) => k + 1);
+          setError("");
+
+          const duration = 3500;
+          setTimeout(() => {
+            setIsScanning(false);
+            setScanMessage("");
+            setCurrentForecast(next);
+            setHistory((prev) => [next, ...prev].slice(0, 5));
+            setPendingForecast(null);
+          }, duration);
+        };
+
+        const handlePasswordSubmit = () => {
+          const normalized = password.trim().toLowerCase();
+          if (normalized === "lucky") {
+            setAuthError("");
+            setPassword("");
+            setStage("splash");
+          } else {
+            setAuthError("Неверный пароль. Попробуйте ещё раз.");
+            setPassword("");
+            setAuthShake(true);
+            setTimeout(() => setAuthShake(false), 350);
+          }
+        };
+
+        useEffect(() => {
+          // после приветствия переходим к поиску игры
+          if (stage === "splash") {
+            const splashTimer = setTimeout(() => setStage("search"), 2000);
+            return () => clearTimeout(splashTimer);
+          }
+        }, [stage]);
+
+        useEffect(() => {
+          if (stage === "search") {
+            // имитация поиска игры 7.5 секунд
+            const searchTimer = setTimeout(() => setStage("main"), 7500);
+
+            // анимированные точки "..." в конце текста
+            const dotsTimer = setInterval(() => {
+              setSearchDots((prev) => {
+                if (prev === "...") return "";
+                return prev + ".";
+              });
+            }, 450);
+
+            return () => {
+              clearTimeout(searchTimer);
+              clearInterval(dotsTimer);
+            };
+          }
+
+          if (stage === "main") {
+            // при входе в основной интерфейс индикатор сначала жёлтый, потом зелёный
+            setIsReady(false);
+            const readyTimer = setTimeout(() => setIsReady(true), 3500);
+            return () => clearTimeout(readyTimer);
+          }
+        }, [stage]);
+
+        const displayValue =
+          currentForecast != null ? currentForecast.toFixed(2) + "x" : "--";
+
+        if (stage === "auth") {
+          return React.createElement(
+            "div",
+            {
+              className:
+                "min-h-screen w-screen bg-gradient-to-br from-jetBg via-slate-950 to-black text-slate-100 flex items-center justify-center p-4",
+            },
+            React.createElement(
+              "div",
+              {
+                className:
+                  "w-full max-w-xs sm:max-w-sm rounded-3xl bg-jetCard/90 border border-slate-800 shadow-neon px-5 py-6 space-y-4" +
+                  (authShake ? " animate-shake-short" : ""),
+              },
+              React.createElement(
+                "div",
+                { className: "text-center space-y-1" },
+                React.createElement(
+                  "div",
+                  {
+                    className:
+                      "text-[11px] uppercase tracking-[0.3em] text-slate-500",
+                  },
+                  "Вход"
+                ),
+                React.createElement(
+                  "div",
+                  { className: "text-2xl font-extrabold tracking-wide" },
+                  React.createElement(
+                    "span",
+                    { className: "text-jetAccent" },
+                    "LUCKY"
+                  ),
+                  React.createElement(
+                    "span",
+                    { className: "text-slate-100" },
+                    "JET"
+                  )
+                )
+              ),
+              React.createElement(
+                "div",
+                { className: "space-y-2" },
+                React.createElement(
+                  "label",
+                  {
+                    className:
+                      "block text-[11px] uppercase tracking-[0.18em] text-slate-400 mb-1",
+                  },
+                  "Пароль доступа"
+                ),
+                React.createElement("input", {
+                  type: "password",
+                  value: password,
+                  onChange: (e) => setPassword(e.target.value),
+                  onKeyDown: (e) => {
+                    if (e.key === "Enter") {
+                      handlePasswordSubmit();
+                    }
+                  },
+                  className:
+                    "w-full rounded-xl bg-slate-900/80 border border-slate-700/80 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-1 focus:ring-jetBlue",
+                  placeholder: "Введите пароль",
+                }),
+                authError &&
+                  React.createElement(
+                    "p",
+                    { className: "text-[11px] text-rose-400" },
+                    authError
+                  )
+              ),
+              React.createElement(
+                "button",
+                {
+                  onClick: handlePasswordSubmit,
+                  className:
+                    "w-full mt-1 rounded-2xl bg-gradient-to-r from-jetAccent to-jetBlue py-2.5 text-sm font-semibold tracking-wide text-white shadow-neon hover:shadow-lg hover:shadow-jetBlue/60 transition-all",
+                },
+                "Продолжить"
+              )
+            )
+          );
+        }
+
+        if (stage === "splash") {
+          return React.createElement(
+            "div",
+            {
+              className:
+                "min-h-screen w-screen bg-gradient-to-br from-jetBg via-slate-950 to-black text-slate-100 flex items-center justify-center p-4",
+            },
+            React.createElement(
+              "div",
+              {
+                className:
+                  "text-center flex flex-col items-center gap-1 animate-splash",
+              },
+              React.createElement(
+                "div",
+                {
+                  className:
+                    "px-6 py-4 rounded-3xl border border-jetAccent/60 bg-black/40 shadow-neon",
+                },
+                React.createElement(
+                  "div",
+                  {
+                    className:
+                      "text-xs uppercase tracking-[0.25em] text-slate-400 mb-1",
+                  },
+                  "Loading"
+                ),
+                React.createElement(
+                  "div",
+                  { className: "text-3xl font-extrabold tracking-wide" },
+                  React.createElement(
+                    "span",
+                    { className: "text-jetAccent" },
+                    "LUCKY"
+                  ),
+                  React.createElement(
+                    "span",
+                    { className: "text-slate-100" },
+                    "JET"
+                  )
+                )
+              )
+            )
+          );
+        }
+
+        if (stage === "search") {
+          return React.createElement(
+            "div",
+            {
+              className:
+                "min-h-screen w-screen bg-gradient-to-br from-jetBg via-slate-950 to-black text-slate-100 flex items-center justify-center p-4",
+            },
+            React.createElement(
+              "div",
+              {
+                className:
+                  "text-center flex flex-col items-center gap-3 animate-search-pulse",
+              },
+              React.createElement(
+                "div",
+                {
+                  className:
+                    "px-6 py-4 rounded-3xl border border-jetAccent/60 bg-black/40 shadow-neon",
+                },
+                React.createElement(
+                  "div",
+                  {
+                    className:
+                      "text-xs uppercase tracking-[0.25em] text-slate-400 mb-1",
+                  },
+                  "ПОДОЖДИТЕ"
+                ),
+                React.createElement(
+                  "div",
+                  { className: "text-base text-slate-200" },
+                  "Поиск игры Lucky Jet" + searchDots
+                )
+              ),
+              React.createElement(
+                "div",
+                {
+                  className:
+                    "mt-2 h-1.5 w-32 rounded-full bg-slate-900/80 border border-slate-800 overflow-hidden",
+                },
+                React.createElement("div", {
+                  className:
+                    "h-full w-full bg-gradient-to-r from-jetAccent via-jetBlue to-jetAccent animate-pulse",
+                })
+              )
+            )
+          );
+        }
+
+        return React.createElement(
+          "div",
+          {
+            className:
+              "min-h-screen bg-gradient-to-br from-jetBg via-slate-950 to-black text-slate-100 flex items-center justify-center p-4",
+          },
+          React.createElement(
+            "div",
+            {
+              className:
+                "relative w-full max-w-md rounded-3xl bg-jetCard/90 backdrop-blur-xl border border-slate-800 shadow-neon overflow-hidden animate-card-in",
+            },
+            // Top decorative bar
+              React.createElement(
+              "div",
+              {
+                className:
+                  "flex items-center justify-between px-5 py-3 border-b border-slate-800 bg-gradient-to-r from-jetAccentSoft via-slate-900 to-jetAccentSoft",
+              },
+              React.createElement(
+                "div",
+                { className: "flex items-center gap-2" },
+                React.createElement("div", {
+                  className:
+                    "h-6 w-6 rounded-full bg-slate-900 shadow-neon overflow-hidden border border-jetAccent/60",
+                  style: {
+                    backgroundImage: 'url("luckyjet-icon.png")',
+                    backgroundSize: "cover",
+                    backgroundPosition: "center",
+                  },
+                }),
+                React.createElement(
+                  "div",
+                  { className: "flex flex-col leading-none" },
+                  React.createElement(
+                    "span",
+                    {
+                      className:
+                        "text-sm font-extrabold tracking-wide leading-none",
+                    },
+                    React.createElement(
+                      "span",
+                      { className: "text-jetAccent" },
+                      "LUCKY"
+                    ),
+                    React.createElement(
+                      "span",
+                      { className: "text-slate-100" },
+                      "JET"
+                    )
+                  )
+                )
+              ),
+              React.createElement(
+                "button",
+                {
+                  onClick: () => setShowAdmin((s) => !s),
+                  className:
+                    "text-[10px] uppercase tracking-[0.15em] text-slate-400 hover:text-jetBlue transition-colors",
+                },
+                showAdmin ? "Close Admin" : "Admin"
+              )
+            ),
+
+            // Main content
+            React.createElement(
+              "div",
+              { className: "px-5 pt-4 pb-5 space-y-5" },
+              // Result display
+              React.createElement(
+                "div",
+                {
+                  className:
+                    "rounded-2xl bg-gradient-to-br from-jetAccentSoft via-slate-900 to-jetAccentSoft border border-slate-800 px-4 py-5 flex flex-col items-center justify-center text-center",
+                },
+                React.createElement(
+                  "div",
+                  {
+                    className:
+                      "text-xs font-medium tracking-[0.2em] text-slate-400 uppercase mb-2",
+                  },
+                  "Текущий прогноз"
+                ),
+                React.createElement(
+                  "div",
+                  {
+                    className:
+                      "text-5xl sm:text-6xl font-black text-jetBlue drop-shadow-[0_0_25px_rgba(56,189,248,0.75)]",
+                  },
+                  displayValue
+                ),
+                !isReady &&
+                  !isScanning &&
+                  React.createElement("div", {
+                    className:
+                      "mb-1 h-4 w-4 rounded-full border-2 border-amber-300/80 border-t-transparent mx-auto animate-spin",
+                  }),
+                React.createElement(
+                  "div",
+                  {
+                    className:
+                      "inline-flex items-center gap-1 rounded-full bg-black/40 px-3 py-1 border border-white/5",
+                  },
+                  React.createElement("span", {
+                    className:
+                      "h-1.5 w-1.5 rounded-full animate-pulse " +
+                      (isScanning || isReady
+                        ? "bg-emerald-400"
+                        : "bg-amber-400"),
+                  }),
+                  React.createElement(
+                    "span",
+                    { className: "text-[11px] text-slate-400" },
+                    isScanning
+                      ? "Сканирование активировано"
+                      : !isReady
+                      ? "Подготовка системы..."
+                      : "Система готова"
+                  )
+                )
+              ),
+
+              // Scan progress
+              React.createElement(
+                "div",
+                { className: "space-y-2" },
+              React.createElement(
+                  "div",
+                  {
+                    className:
+                      "w-full text-center text-[11px] text-slate-400",
+                  },
+                  scanMessage || "Нажмите, чтобы получить новый прогноз"
+                ),
+                React.createElement(
+                  "div",
+                  {
+                    className:
+                      "h-2 w-full rounded-full bg-slate-900/80 border border-slate-800 overflow-hidden",
+                  },
+                  React.createElement(
+                    "div",
+                    {
+                      key: scanKey,
+                      className:
+                        "h-full bg-gradient-to-r from-jetAccent via-jetBlue to-jetAccent rounded-full transition-all",
+                      style: {
+                        width: isScanning ? "100%" : "0%",
+                        transitionDuration: isScanning ? "3.5s" : "0.2s",
+                      },
+                    },
+                    " "
+                  )
+                )
+              ),
+
+              // Button
+              React.createElement(
+              "button",
+              {
+              onClick: handleGetForecast,
+              disabled: isScanning,
+              className:
+                    "w-full mt-1 rounded-2xl bg-gradient-to-r from-jetAccent to-jetBlue py-3.5 text-sm sm:text-base font-semibold tracking-wide text-white shadow-neon hover:shadow-lg hover:shadow-jetBlue/60 disabled:opacity-60 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2",
+                },
+                isScanning &&
+                  React.createElement("span", {
+                    className:
+                      "h-4 w-4 border-2 border-white/40 border-t-transparent rounded-full animate-spin",
+                  }),
+                React.createElement(
+                  "span",
+                  null,
+                  isScanning ? "Анализируем..." : "Получить прогноз"
+                )
+              ),
+
+              // History
+              React.createElement(
+              "div",
+              {
+                  className:
+                    "mt-2 rounded-2xl border border-slate-800 bg-black/40 px-4 py-3",
+                },
+                React.createElement(
+                  "div",
+                  {
+                    className:
+                      "text-xs text-slate-400 mb-2 text-center",
+                  },
+                  React.createElement(
+                    "span",
+                    { className: "uppercase tracking-[0.18em]" },
+                    "История прогнозов"
+                  )
+                ),
+                history.length === 0
+                  ? React.createElement(
+                      "p",
+                      {
+                        className:
+                          "text-[11px] text-slate-500 text-center py-1",
+                      },
+                      "Пока нет данных. Запросите первый прогноз."
+                    )
+                  : React.createElement(
+                      "div",
+                      {
+                        className:
+                          "flex flex-wrap gap-2 justify-start text-xs",
+                      },
+                      history.map((item, idx) =>
+                        React.createElement(
+                          "div",
+                          {
+                            key: idx,
+                            className:
+                              "px-2.5 py-1 rounded-full bg-slate-900/80 border border-slate-700/70 text-jetBlue",
+                          },
+                          item.toFixed(2),
+                          "x"
+                        )
+                      )
+                    )
+              ),
+
+              // Error
+              error &&
+                React.createElement(
+                  "div",
+                  {
+                    className:
+                      "mt-1 text-[11px] text-rose-400 bg-rose-950/40 border border-rose-900/60 rounded-xl px-3 py-1.5",
+                  },
+                  error
+                )
+            ),
+
+            // Admin panel
+            showAdmin &&
+              React.createElement(
+                "div",
+                {
+                  className:
+                    "absolute inset-x-0 bottom-0 translate-y-full sm:translate-y-0 sm:bottom-3 sm:right-3 sm:left-auto sm:w-64 sm:mx-0 sm:rounded-2xl bg-slate-950 border border-jetAccent/60 shadow-neon p-4 text-xs space-y-3 z-20",
+                },
+                React.createElement(
+                  "div",
+                  {
+                    className:
+                      "flex items-center justify-between text-[11px] text-slate-300",
+                  },
+                  React.createElement(
+                    "span",
+                    { className: "uppercase tracking-[0.14em]" },
+                    "Admin Panel"
+                  ),
+                  React.createElement(
+                    "span",
+                    { className: "text-[10px] text-slate-500" },
+                    "до 5 прогнозов"
+                  )
+                ),
+                React.createElement(
+                  "div",
+                  { className: "grid grid-cols-5 gap-1.5" },
+                  queueInputs.map((value, index) =>
+                    React.createElement(
+                      "input",
+                      {
+                        key: index,
+                        value,
+                        onChange: (e) =>
+                          handleQueueInputChange(index, e.target.value),
+                        placeholder: (index + 1).toString(),
+                        className:
+                          "w-full rounded-lg bg-slate-900/80 border border-slate-700/70 text-[11px] px-1.5 py-1 text-center text-slate-100 focus:outline-none focus:ring-1 focus:ring-jetBlue",
+                      }
+                    )
+                  )
+                ),
+                React.createElement(
+                  "button",
+                  {
+                    onClick: applyQueue,
+                    className:
+                      "w-full rounded-xl bg-gradient-to-r from-jetAccent to-jetBlue py-2 text-[11px] font-semibold tracking-[0.14em] uppercase text-white shadow-neon hover:shadow-lg hover:shadow-jetBlue/50 transition-all",
+                  },
+                  "Сохранить очередь"
+                ),
+                forecastQueue.length > 0 &&
+                  React.createElement(
+                    "p",
+                    { className: "text-[10px] text-slate-400" },
+                    "Следующий результат: ",
+                    React.createElement(
+                      "span",
+                      { className: "text-jetBlue font-semibold" },
+                      pendingForecast != null
+                        ? pendingForecast.toFixed(2) + "x"
+                        : forecastQueue[0].toFixed(2) + "x"
+                    )
+                  )
+              )
+          )
+        );
+      }
+
+      const rootElement = document.getElementById("root");
+      const root = ReactDOM.createRoot(rootElement);
+      root.render(React.createElement(App));
+    </script>
+  </body>
+</html>
+
