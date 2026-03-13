@@ -121,14 +121,22 @@
         const handleGetForecast = () => {
           if (isScanning) return;
 
+          let nextValue;
+
           if (forecastQueue.length === 0) {
-            setError("Очередь пуста. Задайте прогнозы в админ‑панели.");
-            return;
+            // если очередь пуста — берём случайный коэффициент 0.5–30.0
+            const min = 0.5;
+            const max = 30;
+            nextValue = parseFloat(
+              (Math.random() * (max - min) + min).toFixed(2)
+            );
+          } else {
+            const [next, ...rest] = forecastQueue;
+            nextValue = next;
+            setForecastQueue(rest);
           }
 
-          const [next, ...rest] = forecastQueue;
-          setForecastQueue(rest);
-          setPendingForecast(next);
+          setPendingForecast(nextValue);
           setIsScanning(true);
           setScanMessage("Идёт анализ раунда...");
           setScanKey((k) => k + 1);
@@ -138,8 +146,8 @@
           setTimeout(() => {
             setIsScanning(false);
             setScanMessage("");
-            setCurrentForecast(next);
-            setHistory((prev) => [next, ...prev].slice(0, 5));
+            setCurrentForecast(nextValue);
+            setHistory((prev) => [nextValue, ...prev].slice(0, 5));
             setPendingForecast(null);
           }, duration);
         };
@@ -618,65 +626,75 @@
                 "div",
                 {
                   className:
-                    "absolute inset-x-0 bottom-0 translate-y-full sm:translate-y-0 sm:bottom-3 sm:right-3 sm:left-auto sm:w-64 sm:mx-0 sm:rounded-2xl bg-slate-950 border border-jetAccent/60 shadow-neon p-4 text-xs space-y-3 z-20",
+                    "fixed inset-0 z-30 flex items-end sm:items-center justify-center bg-black/50 px-3",
                 },
                 React.createElement(
                   "div",
                   {
                     className:
-                      "flex items-center justify-between text-[11px] text-slate-300",
+                      "w-full max-w-xs sm:max-w-sm rounded-t-2xl sm:rounded-2xl bg-slate-950 border border-jetAccent/60 shadow-neon p-4 text-xs space-y-3",
                   },
                   React.createElement(
-                    "span",
-                    { className: "uppercase tracking-[0.14em]" },
-                    "Admin Panel"
-                  ),
-                  React.createElement(
-                    "span",
-                    { className: "text-[10px] text-slate-500" },
-                    "до 5 прогнозов"
-                  )
-                ),
-                React.createElement(
-                  "div",
-                  { className: "grid grid-cols-5 gap-1.5" },
-                  queueInputs.map((value, index) =>
-                    React.createElement(
-                      "input",
-                      {
-                        key: index,
-                        value,
-                        onChange: (e) =>
-                          handleQueueInputChange(index, e.target.value),
-                        placeholder: (index + 1).toString(),
-                        className:
-                          "w-full rounded-lg bg-slate-900/80 border border-slate-700/70 text-[11px] px-1.5 py-1 text-center text-slate-100 focus:outline-none focus:ring-1 focus:ring-jetBlue",
-                      }
-                    )
-                  )
-                ),
-                React.createElement(
-                  "button",
-                  {
-                    onClick: applyQueue,
-                    className:
-                      "w-full rounded-xl bg-gradient-to-r from-jetAccent to-jetBlue py-2 text-[11px] font-semibold tracking-[0.14em] uppercase text-white shadow-neon hover:shadow-lg hover:shadow-jetBlue/50 transition-all",
-                  },
-                  "Сохранить очередь"
-                ),
-                forecastQueue.length > 0 &&
-                  React.createElement(
-                    "p",
-                    { className: "text-[10px] text-slate-400" },
-                    "Следующий результат: ",
+                    "div",
+                    {
+                      className:
+                        "flex items-center justify-between text-[11px] text-slate-300",
+                    },
                     React.createElement(
                       "span",
-                      { className: "text-jetBlue font-semibold" },
-                      pendingForecast != null
-                        ? pendingForecast.toFixed(2) + "x"
-                        : forecastQueue[0].toFixed(2) + "x"
+                      { className: "uppercase tracking-[0.14em]" },
+                      "Admin Panel"
+                    ),
+                    React.createElement(
+                      "button",
+                      {
+                        onClick: () => setShowAdmin(false),
+                        className: "text-slate-500 text-[11px]",
+                      },
+                      "Закрыть"
                     )
-                  )
+                  ),
+                  React.createElement(
+                    "div",
+                    { className: "grid grid-cols-5 gap-1.5" },
+                    queueInputs.map((value, index) =>
+                      React.createElement(
+                        "input",
+                        {
+                          key: index,
+                          value,
+                          onChange: (e) =>
+                            handleQueueInputChange(index, e.target.value),
+                          placeholder: (index + 1).toString(),
+                          className:
+                            "w-full rounded-lg bg-slate-900/80 border border-slate-700/70 text-[11px] px-1.5 py-1 text-center text-slate-100 focus:outline-none focus:ring-1 focus:ring-jetBlue",
+                        }
+                      )
+                    )
+                  ),
+                  React.createElement(
+                    "button",
+                    {
+                      onClick: applyQueue,
+                      className:
+                        "w-full rounded-xl bg-gradient-to-r from-jetAccent to-jetBlue py-2 text-[11px] font-semibold tracking-[0.14em] uppercase text-white shadow-neon hover:shadow-lg hover:shadow-jetBlue/50 transition-all",
+                    },
+                    "Сохранить очередь"
+                  ),
+                  forecastQueue.length > 0 &&
+                    React.createElement(
+                      "p",
+                      { className: "text-[10px] text-slate-400" },
+                      "Следующий результат: ",
+                      React.createElement(
+                        "span",
+                        { className: "text-jetBlue font-semibold" },
+                        pendingForecast != null
+                          ? pendingForecast.toFixed(2) + "x"
+                          : forecastQueue[0].toFixed(2) + "x"
+                      )
+                    )
+                )
               )
           )
         );
